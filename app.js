@@ -222,6 +222,7 @@ function oggetto(o) {
   const esterno = (href, t) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t);
   return [foto.length > 0 && el('div', { className: 'foto', tabIndex: 0, role: 'group', ariaLabel: t('fotoPerse', foto.length) }, foto.map((id, i) => el('img', { alt: t('fotoN', i + 1, foto.length), 'data-foto': id }))),
     interruttore(o),
+    !o.luogo && /^TG_/.test(o.codice || '') && el('p', { className: 'nota' }, t('mancaLocale', o.codice)),
     o.doppione && el('p', { className: 'nota' }, t('doppione')),
     o.descrizione.length > 0 && el('ul', { className: 'punti' }, o.descrizione.map((x) => el('li', {}, x))),
     el('dl', {}, campi.flatMap(([k, v]) => [el('dt', {}, t(k)), el('dd', {}, v)])),
@@ -258,12 +259,15 @@ function guida() {
 }
 
 function impostazioni() {
-  const campo = el('input', { id: 'client', value: localStorage.getItem('clientId') || '', placeholder: '….apps.googleusercontent.com', autocomplete: 'off', spellcheck: false });
+  const campo = el('input', { id: 'client', value: localStorage.getItem('clientId') || '', placeholder: '….apps.googleusercontent.com', autocomplete: 'off', spellcheck: false, 'aria-describedby': 'errore', oninput: () => { errore.textContent = ''; campo.removeAttribute('aria-invalid'); } });
+  const errore = el('p', { id: 'errore', className: 'errore', role: 'alert' });
+  const rifiuta = (testo) => { avviso(''); errore.textContent = testo; campo.setAttribute('aria-invalid', 'true'); };
   const salva = (e) => {
     e.preventDefault();
-    const v = campo.value.trim();
-    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return avviso(t('clientErrato'));
-    localStorage.setItem('clientId', v);
+    // Copiando dal telefono arrivano spazi, a capo, caratteri invisibili o l'indirizzo intero.
+    const v = campo.value.replace(/[\s\p{Cf}]/gu, '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return rifiuta(t('clientErrato'));
+    try { localStorage.setItem('clientId', v); } catch (x) { console.error(x); return rifiuta(t('nonSalvato')); }
     drive.preparaAccesso().catch(() => {});
     avviso(t('salvato'));
     location.hash = '#/';
@@ -281,7 +285,7 @@ function impostazioni() {
   const lingue = el('select', { id: 'lingua', onchange: (e) => { localStorage.setItem('lingua', e.target.value); impostaLingua(); avviso(''); mostra(); $('lingua').focus(); } },
     [['', t('automatica')], ...Object.entries(NOMI)].map(([v, n]) => el('option', { value: v, selected: v === attuale }, n)));
   return [el('div', { className: 'campo' }, el('label', { htmlFor: 'lingua' }, t('lingua')), lingue),
-    el('form', { className: 'campo', onsubmit: salva }, el('label', { htmlFor: 'client' }, t('client')), campo, el('button', {}, t('salva'))),
+    el('form', { className: 'campo', onsubmit: salva }, el('label', { htmlFor: 'client' }, t('client')), campo, el('button', {}, t('salva')), errore),
     el('p', {}, t('soloLettura')),
     dati && !finti && el('button', { className: 'secondario', onclick: cancella }, t('cancella'))].filter(Boolean);
 }

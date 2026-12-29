@@ -6,7 +6,7 @@ body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; bac
 header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top)); background: var(--verde); color: var(--suverde); }
 h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.15rem; line-height: 1.25; }
 h2 { font-size: 1rem; margin: 24px 0 8px; }
-button, input { font: inherit; min-height: 44px; border-radius: 8px; }
+button, input, select { font: inherit; min-height: 44px; border-radius: 8px; }
 button { padding: 0 16px; border: 0; background: var(--verde); color: var(--suverde); cursor: pointer; }
 header button { background: transparent; border: 1px solid #ffffff66; }
 #indietro { border: 0; min-width: 44px; padding: 0; margin-left: -12px; font-size: 1.4rem; }
@@ -15,7 +15,7 @@ button.secondario { background: transparent; color: var(--testo); border: 1px so
 :focus-visible { outline: 3px solid #d99a2b; outline-offset: 2px; }
 #barra, main, footer, #avviso { width: 100%; max-width: 720px; margin: 0 auto; padding: 0 16px; }
 #barra { padding-top: 12px; }
-input { width: 100%; padding: 0 12px; border: 1px solid var(--tenue); background: var(--carta); color: var(--testo); }
+input, select { width: 100%; padding: 0 12px; border: 1px solid var(--tenue); background: var(--carta); color: var(--testo); }
 #avviso:not(:empty) { padding-top: 12px; color: var(--tenue); }
 main { flex: 1; padding-bottom: 24px; }
 ul { list-style: none; margin: 12px 0; padding: 0; background: var(--carta); border: 1px solid var(--riga); border-radius: 10px; }
@@ -40,5 +40,12 @@ dt { color: var(--tenue); }
 dd { margin: 0; }
 .link { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .link a, footer a, .vuoto a { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); }
-form { display: grid; gap: 8px; margin-top: 16px; }
+.campo { display: grid; gap: 8px; margin-top: 16px; }
 footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--riga); color: var(--tenue); font-size: .875rem; }
+.scelta { margin-top: 16px; }
+.interruttore { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 6px; border: 1px solid var(--riga); border-radius: 12px; background: var(--carta); }
+.interruttore button { background: transparent; color: var(--testo); font-weight: 600; }
+.interruttore button[aria-pressed="true"], .segno { color: #fff; }
+.tenere[aria-pressed="true"], .segno.tenere { background: #1f6b4f; }
+.spazzatura[aria-pressed="true"], .segno.spazzatura { background: #a33327; }
+.segno { flex: none; margin-left: auto; padding: 2px 8px; border-radius: 6px; font-size: .8125rem; }

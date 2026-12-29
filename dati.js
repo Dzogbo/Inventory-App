@@ -1,5 +1,10 @@
 // Lettura dei dati, senza pagina ne' rete: si prova con node --test tests/app.test.js
 
+/** Errore con la chiave del testo da mostrare (testi.js) e i suoi valori. */
+export class Errore extends Error {
+  constructor(chiave, ...valori) { super([chiave, ...valori].join(' ')); this.chiave = chiave; this.valori = valori; }
+}
+
 /** CSV con virgolette, a capo nelle celle e BOM. */
 export function leggiCsv(testo) {
   const righe = [];
@@ -50,14 +55,17 @@ export function trovaLuogo(luoghi, testo) {
 /** Export CSV dell'app HouseBook: oggetti e luoghi, compresi i contenitori vuoti. */
 export function daHousebook(testo) {
   const [intestazione, ...righe] = leggiCsv(testo);
-  if (!intestazione || intestazione[0].trim() !== 'Location' || intestazione[1].trim() !== 'Name') throw new Error('il CSV di HouseBook ha un formato diverso');
-  const luoghi = [], oggetti = [];
-  righe.forEach((riga, n) => {
+  if (!intestazione || intestazione[0].trim() !== 'Location' || intestazione[1].trim() !== 'Name') throw new Errore('e_csv');
+  const luoghi = [], oggetti = [], visti = {};
+  righe.forEach((riga) => {
     if (!riga[0].trim() || riga[0] === 'Total Price') return;
     if (riga.length < intestazione.length) { luoghi.push(riga[0] + ' > ' + riga[1]); return; } // contenitore, con il suo totale
     const r = Object.fromEntries(intestazione.map((c, i) => [c.trim(), riga[i].trim()]));
     luoghi.push(r.Location);
-    oggetti.push({ chiave: 'hb-' + n, fonte: 'HouseBook', nome: r.Name, posizione: r.Location, quantita: r.Quantity, descrizione: [r.Description].filter(Boolean),
+    // La chiave non dipende dalla riga: le scelte devono restare sull'oggetto giusto dopo un nuovo export.
+    const base = 'hb-' + [r.Name, r.Brand, r.Model, r['Serial Number']].map(piano).join('|');
+    visti[base] = (visti[base] || 0) + 1;
+    oggetti.push({ chiave: base + (visti[base] > 1 ? '|' + visti[base] : ''), fonte: 'HouseBook', nome: r.Name, posizione: r.Location, quantita: r.Quantity, descrizione: [r.Description].filter(Boolean),
       marca: r.Brand, modello: r.Model, seriale: r['Serial Number'], prezzo: r.Price, acquistato: r['Purchase Date'], garanzia: r['Warranty Information'] });
   });
   return { luoghi, oggetti };
@@ -67,16 +75,16 @@ export function daHousebook(testo) {
 export function daBot(testo) {
   const [intestazione, ...righe] = leggiCsv(testo);
   const mancano = ['id', 'stato', 'nome', 'posizione', 'cartella', 'scheda_housebook'].filter((c) => !(intestazione || []).includes(c));
-  if (mancano.length) throw new Error('nel foglio del bot mancano le colonne: ' + mancano.join(', '));
+  if (mancano.length) throw new Errore('e_colonne', mancano.join(', '));
   return righe.map((riga) => Object.fromEntries(intestazione.map((c, i) => [c, riga[i] || ''])))
     .filter((r) => r.id && r.stato !== 'eliminato' && r.nome)
     .map((r) => {
       const cartella = (/folders\/([\w-]+)/.exec(r.cartella) || [])[1] || '';
       return { chiave: cartella || r.id, fonte: 'Telegram', codice: r.id, cartella, nome: r.nome.replace(/[\s?]+$/, ''), incompleto: /\?\s*$/.test(r.nome),
         posizione: r.posizione, quantita: r.quantita, marca: r.marca, modello: r.modello, seriale: r.seriale, categoria: r.categoria,
-        condizione: r.condizione, funziona: { si: 'Sì', no: 'No', parziale: 'In parte', non_testato: 'Non testato' }[r.funziona] || '',
-        misure: [['larghezza_cm', 'L'], ['profondita_cm', 'P'], ['altezza_cm', 'A']].filter(([c]) => r[c]).map(([c, n]) => n + ' ' + r[c] + ' cm').join(' × '),
-        peso: r.peso_kg ? r.peso_kg + ' kg' : '', stima: r.stima_max_chf ? 'CHF ' + r.stima_min_chf + '–' + r.stima_max_chf + ' (IA, da verificare)' : '',
+        condizione: r.condizione, funziona: ['si', 'no', 'parziale', 'non_testato'].includes(r.funziona) ? r.funziona : '',
+        misure: { l: r.larghezza_cm || '', p: r.profondita_cm || '', a: r.altezza_cm || '' },
+        peso: r.peso_kg ? r.peso_kg + ' kg' : '', stima: r.stima_max_chf ? 'CHF ' + r.stima_min_chf + '–' + r.stima_max_chf : '',
         descrizione: r.scheda_housebook.split('\n').slice(1).filter((x) => !/^• Ricardo \(/.test(x)).map((x) => x.replace(/^• /, '')),
         chiarire: (r.da_chiarire || '').split('\n').map((x) => x.replace(/^- /, '')).filter(Boolean), link: /^https:\/\//.test(r.link_ricardo) ? r.link_ricardo : '' };
     });

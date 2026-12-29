@@ -1,4 +1,6 @@
 // Accesso a Google Drive in sola lettura. Il permesso resta in memoria e dura circa un'ora.
+import { Errore } from './dati.js';
+
 const API = 'https://www.googleapis.com/drive/v3/files';
 let permesso = null; // { token, scade }
 
@@ -9,7 +11,7 @@ export function preparaAccesso() {
     const s = document.createElement('script');
     s.src = 'https://accounts.google.com/gsi/client';
     s.onload = ok;
-    s.onerror = () => { s.remove(); no(new Error('accesso Google non raggiungibile')); };
+    s.onerror = () => { s.remove(); no(new Errore('e_google')); };
     document.head.append(s);
   });
 }
@@ -20,8 +22,8 @@ export async function accedi(clientId) {
   permesso = await new Promise((ok, no) => {
     google.accounts.oauth2.initTokenClient({
       client_id: clientId, scope: 'https://www.googleapis.com/auth/drive.readonly',
-      callback: (r) => (r.access_token ? ok({ token: r.access_token, scade: Date.now() + (Number(r.expires_in) - 60) * 1000 }) : no(new Error('accesso negato'))),
-      error_callback: (e) => no(new Error(e.type === 'popup_closed' ? 'accesso annullato' : 'la finestra di Google non si è aperta')),
+      callback: (r) => (r.access_token ? ok({ token: r.access_token, scade: Date.now() + (Number(r.expires_in) - 60) * 1000 }) : no(new Errore('e_negato'))),
+      error_callback: (e) => no(new Errore(e.type === 'popup_closed' ? 'e_annullato' : 'e_finestra')),
     }).requestAccessToken({ prompt: '' });
   });
 }
@@ -29,7 +31,7 @@ export async function accedi(clientId) {
 async function chiama(percorso, parametri) {
   const r = await fetch(API + percorso + '?' + new URLSearchParams(parametri), { headers: { Authorization: 'Bearer ' + permesso.token } });
   if (r.status === 401) permesso = null;
-  if (!r.ok) throw new Error('Drive risponde ' + r.status);
+  if (!r.ok) throw new Errore('e_drive', r.status);
   return r;
 }
 

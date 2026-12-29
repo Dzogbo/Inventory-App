@@ -1,14 +1,24 @@
-import { cerca, componi, daBot, daHousebook, piano } from './dati.js';
+import { NOMI, ZONE, scegliLingua, traduci } from './testi.js';
+import { esempio } from './esempio.js';
+import { Errore, cerca, componi, daBot, daHousebook, piano } from './dati.js';
 import * as drive from './drive.js';
 import * as copia from './copia.js';
 
 const $ = (id) => document.getElementById(id);
-const SENZA = 'Senza locale';
+const SENZA = '-'; // nell'indirizzo: oggetti senza locale
+const VERSIONE_DATI = 2; // da cambiare quando cambiano i campi salvati: una copia diversa va riscaricata
 const LATO_FOTO = 1280;
 let dati = null; // { luoghi, oggetti, foto: { cartella: [id] }, aggiornato }
+let scelte = {}; // chiave dell'oggetto: 'tenere' o 'spazzatura'
+let finti = false; // dati di esempio: non si salva nulla
+let lingua = 'it';
 let occupato = false;
 let indirizzi = []; // URL delle foto mostrate, da liberare al cambio di pagina
 let giro = 0;
+
+const t = (chiave, ...valori) => traduci(lingua, chiave, ...valori);
+const spiega = (e) => (e instanceof Errore ? t(e.chiave, ...e.valori) : e.message);
+const nomeLuogo = (l) => (l === SENZA || !l ? t('senzaLocale') : l);
 
 /** Crea un elemento. I testi passano solo da textContent: nel foglio scrivono anche altri. */
 function el(tag, attributi = {}, ...figli) {
@@ -24,38 +34,40 @@ async function aggiorna() {
   if (occupato) return;
   const clientId = localStorage.getItem('clientId');
   if (!clientId) { location.hash = '#/impostazioni'; return; }
-  if (!navigator.onLine) return avviso('Senza internet: vedi la copia salvata.');
+  if (!navigator.onLine) return avviso(t('sonoOffline'));
   occupato = true;
   $('aggiorna').disabled = true;
   try {
-    avviso('Accesso a Google…');
+    avviso(t('accesso'));
     await drive.accedi(clientId);
-    avviso('Leggo l\'inventario…');
+    avviso(t('leggo'));
     const note = [];
     const [foglio] = await drive.elenca("name = 'Inventario Telegram' and mimeType = 'application/vnd.google-apps.spreadsheet'");
-    if (!foglio) throw new Error('non trovo il foglio "Inventario Telegram" in questo account');
+    if (!foglio) throw new Errore('e_foglio');
     const bot = daBot(await (await drive.foglioCsv(foglio.id)).text());
-    const housebook = await facoltativo(note, 'export di HouseBook', async () => {
+    const housebook = await facoltativo(note, t('exportHb'), async () => {
       const [file] = await drive.elenca("name contains 'HouseBook_My House' and mimeType = 'text/csv'");
       return file && daHousebook(await (await drive.scarica(file.id)).text());
     });
-    const stanze = await facoltativo(note, 'elenco dei locali', async () => {
+    const stanze = await facoltativo(note, t('elencoLocali'), async () => {
       for (const f of (await drive.elenca("name = 'data.json'")).slice(0, 10)) {
         const j = await (await drive.scarica(f.id)).json().catch(() => null);
         if (j?.houseName && Array.isArray(j.rooms)) return j.rooms.map((s) => String(s.name || ''));
       }
     });
-    const nuovi = { ...componi({ bot, housebook, stanze }), foto: await elencoFoto(bot), aggiornato: Date.now() };
+    const nuovi = { ...componi({ bot, housebook, stanze }), foto: await elencoFoto(bot), aggiornato: Date.now(), versione: VERSIONE_DATI };
     await copia.scrivi('dati', 'tutto', nuovi); // fino a qui la copia precedente resta intatta
+    if (finti) scelte = (await copia.leggi('dati', 'scelte')) || {};
+    finti = false;
     dati = nuovi;
     mostra();
     const perse = await scaricaFoto(Object.values(nuovi.foto).flat());
-    if (perse) note.push(perse + ' foto');
+    if (perse) note.push(t('fotoPerse', perse));
     mostra();
-    avviso(note.length ? 'Aggiornato, ma non ho potuto leggere: ' + note.join(', ') + '.' : 'Aggiornato.');
+    avviso(note.length ? t('aggiornatoSenza', note.join(', ')) : t('aggiornato'));
   } catch (e) {
     console.error(e);
-    avviso('Non aggiornato: ' + e.message + '.' + (dati ? ' Vedi la copia precedente.' : ''));
+    avviso(t('nonAggiornato', spiega(e)) + (dati && !finti ? ' ' + t('copiaPrecedente') : ''));
   } finally {
     occupato = false;
     $('aggiorna').disabled = false;
@@ -86,7 +98,7 @@ async function scaricaFoto(ids) {
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let id; (id = coda.shift());) {
       try { await copia.scrivi('foto', id, await riduci(await (await drive.scarica(id)).blob())); } catch (e) { console.error(id, e); perse++; }
-      avviso('Foto ' + ++fatte + ' di ' + mancano.length + '…');
+      avviso(t('foto', ++fatte, mancano.length));
     }
   }));
   return perse;
@@ -105,6 +117,11 @@ async function riduci(blob) {
 
 function mostra() {
   const mio = ++giro;
+  document.documentElement.lang = lingua;
+  $('aggiorna').textContent = t('aggiorna');
+  $('vai').textContent = t('impostazioni');
+  $('indietro').ariaLabel = t('indietro');
+  $('cerca').placeholder = $('cerca').ariaLabel = t('cerca');
   indirizzi.forEach(URL.revokeObjectURL);
   indirizzi = [];
   const [, tipo, resto] = /^#\/(\w+)(?:\/(.*))?$/.exec(location.hash) || [];
@@ -113,72 +130,92 @@ function mostra() {
   const casa = !tipo;
   $('indietro').hidden = casa;
   $('barra').hidden = !casa || !dati;
-  let titolo = 'Inventario', corpo;
-  if (tipo === 'impostazioni') [titolo, corpo] = ['Impostazioni', impostazioni()];
+  let titolo = t('inventario'), corpo;
+  if (tipo === 'impostazioni') [titolo, corpo] = [t('impostazioni'), impostazioni()];
   else if (!dati) corpo = benvenuto();
-  else if (tipo === 'luogo') [titolo, corpo] = [arg.split(' > ').pop(), luogo(arg)];
+  else if (tipo === 'luogo') [titolo, corpo] = [nomeLuogo(arg).split(' > ').pop(), luogo(arg)];
+  else if (tipo === 'scelta') [titolo, corpo] = [t(arg in GRUPPI ? arg : 'daDecidere'), [el('ul', {}, dati.oggetti.filter(GRUPPI[arg] || GRUPPI.daDecidere).map((o) => rigaOggetto(o, true)))]];
   else if (tipo === 'oggetto') {
     const o = dati.oggetti.find((x) => x.chiave === arg);
-    [titolo, corpo] = o ? [o.nome, oggetto(o)] : ['Oggetto', [el('p', { className: 'vuoto' }, 'Questo oggetto non c\'è più.')]];
+    [titolo, corpo] = o ? [o.nome, oggetto(o)] : [t('oggetto'), [el('p', { className: 'vuoto' }, t('sparito'))]];
   } else corpo = testo.trim() ? risultati(testo) : locali();
   $('titolo').textContent = titolo;
   document.title = titolo;
   $('pagina').replaceChildren(...corpo);
-  $('quando').textContent = dati ? 'Copia del ' + new Date(dati.aggiornato).toLocaleString('it-CH', { dateStyle: 'medium', timeStyle: 'short' }) + (navigator.onLine ? '' : ' · senza internet') : '';
+  $('quando').textContent = !dati ? '' : finti ? t('esempio') : t('copiaDel', new Date(dati.aggiornato).toLocaleString(ZONE[lingua], { dateStyle: 'medium', timeStyle: 'short' })) + (navigator.onLine ? '' : ' · ' + t('offline'));
   caricaImmagini(mio);
 }
 
-const conta = (n) => n + (n === 1 ? ' oggetto' : ' oggetti');
+const conta = (n) => (n === 1 ? t('unOggetto') : t('nOggetti', n));
+const GRUPPI = { tenere: (o) => scelte[o.chiave] === 'tenere', spazzatura: (o) => scelte[o.chiave] === 'spazzatura', daDecidere: (o) => !scelte[o.chiave] };
 const dentro = (l) => dati.oggetti.filter((o) => (l === SENZA ? !o.luogo : o.luogo === l || o.luogo.startsWith(l + ' > ')));
 
 function rigaLuogo(l) {
-  return el('li', {}, el('a', { href: '#/luogo/' + encodeURIComponent(l), className: 'luogo' }, el('span', {}, l.split(' > ').pop()), el('small', {}, conta(dentro(l).length))));
+  return el('li', {}, el('a', { href: '#/luogo/' + encodeURIComponent(l), className: 'luogo' }, el('span', {}, nomeLuogo(l).split(' > ').pop()), el('small', {}, conta(dentro(l).length))));
 }
 
 function rigaOggetto(o, conLuogo) {
   const foto = dati.foto[o.cartella]?.[0];
   return el('li', {}, el('a', { href: '#/oggetto/' + encodeURIComponent(o.chiave), className: 'oggetto' },
     foto ? el('img', { alt: '', 'data-foto': foto }) : el('span', { className: 'senzafoto', 'aria-hidden': 'true' }, o.nome.slice(0, 1).toUpperCase()),
-    el('span', {}, el('b', {}, o.nome), el('small', {}, [[o.marca, o.modello].filter(Boolean).join(' '), Number(o.quantita) > 1 && '× ' + o.quantita, conLuogo && (o.luogo || SENZA)].filter(Boolean).join(' · ')))));
+    el('span', {}, el('b', {}, o.nome), el('small', {}, [[o.marca, o.modello].filter(Boolean).join(' '), Number(o.quantita) > 1 && '× ' + o.quantita, conLuogo && nomeLuogo(o.luogo)].filter(Boolean).join(' · '))),
+    scelte[o.chiave] && el('span', { className: 'segno ' + scelte[o.chiave] }, t(scelte[o.chiave]))));
 }
 
 function locali() {
   const stanze = dati.luoghi.filter((l) => !l.includes(' > '));
   if (dentro(SENZA).length) stanze.push(SENZA);
-  return [el('p', { className: 'conto' }, conta(dati.oggetti.length)), el('ul', {}, stanze.map(rigaLuogo))];
+  return [el('p', { className: 'conto' }, conta(dati.oggetti.length)), el('ul', {}, stanze.map(rigaLuogo)), el('h2', {}, t('scelta')),
+    el('ul', {}, Object.keys(GRUPPI).map((g) => el('li', {}, el('a', { href: '#/scelta/' + g, className: 'luogo' }, el('span', {}, t(g)), el('small', {}, conta(dati.oggetti.filter(GRUPPI[g]).length))))))];
 }
 
 function risultati(testo) {
   const trovati = cerca(dati.oggetti, testo);
-  return [el('p', { className: 'conto' }, trovati.length ? conta(trovati.length) : 'Nessun oggetto con “' + testo.trim() + '”.'), el('ul', {}, trovati.map((o) => rigaOggetto(o, true)))];
+  return [el('p', { className: 'conto' }, trovati.length ? conta(trovati.length) : t('nessuno', testo.trim())), el('ul', {}, trovati.map((o) => rigaOggetto(o, true)))];
 }
 
 function luogo(l) {
   const contenitori = dati.luoghi.filter((x) => x.startsWith(l + ' > ') && !x.slice(l.length + 3).includes(' > '));
   const qui = dati.oggetti.filter((o) => (l === SENZA ? !o.luogo : o.luogo === l));
-  return [l.includes(' > ') && el('p', { className: 'conto' }, 'in ' + l.split(' > ').slice(0, -1).join(' › ')),
+  return [l.includes(' > ') && el('p', { className: 'conto' }, t('dentro', l.split(' > ').slice(0, -1).join(' › '))),
     contenitori.length > 0 && el('ul', {}, contenitori.map(rigaLuogo)),
     qui.length > 0 && el('ul', {}, qui.map((o) => rigaOggetto(o))),
-    !contenitori.length && !qui.length && el('p', { className: 'vuoto' }, 'Qui non c\'è ancora nulla.')].filter(Boolean);
+    !contenitori.length && !qui.length && el('p', { className: 'vuoto' }, t('vuoto'))].filter(Boolean);
 }
 
 function oggetto(o) {
   const foto = dati.foto[o.cartella] || [];
-  const campi = [['Locale', o.luogo.replaceAll(' > ', ' › ')], ['Posizione', piano(o.posizione) !== piano(o.luogo) && o.fonte === 'Telegram' && o.posizione], ['Quantità', o.quantita], ['Marca', o.marca], ['Modello', o.modello],
-    ['Numero di serie', o.seriale], ['Categoria', o.categoria], ['Condizione', o.condizione], ['Funziona', o.funziona], ['Misure', o.misure], ['Peso', o.peso],
-    ['Prezzo', o.prezzo], ['Acquistato', o.acquistato], ['Garanzia', o.garanzia], ['Prezzo stimato', o.stima], ['Registrato in', o.fonte + (o.codice ? ' · ' + o.codice : '')]].filter(([, v]) => v);
+  const misure = o.misure && Object.entries(o.misure).filter(([, v]) => v).map(([k, v]) => t('m_' + k) + ' ' + v + ' cm').join(' × ');
+  const campi = [['locale', o.luogo.replaceAll(' > ', ' › ')], ['posizione', piano(o.posizione) !== piano(o.luogo) && o.fonte === 'Telegram' && o.posizione], ['quantita', o.quantita], ['marca', o.marca], ['modello', o.modello],
+    ['seriale', o.seriale], ['categoria', o.categoria], ['condizione', o.condizione], ['funziona', o.funziona && t('f_' + o.funziona)], ['misure', misure], ['peso', o.peso], ['prezzo', o.prezzo],
+    ['acquistato', o.acquistato], ['garanzia', o.garanzia], ['stima', o.stima && t('daVerificare', o.stima)], ['fonte', !finti && o.fonte + (o.codice ? ' · ' + o.codice : '')]].filter(([, v]) => v);
   const esterno = (href, t) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t);
-  return [foto.length > 0 && el('div', { className: 'foto', tabIndex: 0, role: 'group', ariaLabel: foto.length + ' foto' }, foto.map((id, i) => el('img', { alt: 'Foto ' + (i + 1) + ' di ' + foto.length, 'data-foto': id }))),
-    o.doppione && el('p', { className: 'nota' }, 'Possibile doppione: un altro oggetto ha la stessa marca e lo stesso numero di serie.'),
+  return [foto.length > 0 && el('div', { className: 'foto', tabIndex: 0, role: 'group', ariaLabel: t('fotoPerse', foto.length) }, foto.map((id, i) => el('img', { alt: t('fotoN', i + 1, foto.length), 'data-foto': id }))),
+    interruttore(o),
+    o.doppione && el('p', { className: 'nota' }, t('doppione')),
     o.descrizione.length > 0 && el('ul', { className: 'punti' }, o.descrizione.map((x) => el('li', {}, x))),
-    el('dl', {}, campi.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
-    o.chiarire?.length > 0 && el('section', {}, el('h2', {}, 'Da chiarire'), el('ul', { className: 'punti' }, o.chiarire.map((x) => el('li', {}, x)))),
-    el('p', { className: 'link' }, o.cartella && esterno('https://drive.google.com/drive/folders/' + o.cartella, 'Apri la cartella in Drive'), o.link && esterno(o.link, 'Vedi su Ricardo'))].filter(Boolean);
+    el('dl', {}, campi.flatMap(([k, v]) => [el('dt', {}, t(k)), el('dd', {}, v)])),
+    o.chiarire?.length > 0 && el('section', {}, el('h2', {}, t('chiarire')), el('ul', { className: 'punti' }, o.chiarire.map((x) => el('li', {}, x)))),
+    el('p', { className: 'link' }, o.cartella && esterno('https://drive.google.com/drive/folders/' + o.cartella, t('cartella')), o.link && esterno(o.link, t('ricardo')))].filter(Boolean);
+}
+
+/** Due pulsanti; toccare quello attivo toglie la scelta. */
+function interruttore(o) {
+  const scegli = async (valore) => {
+    const nuove = { ...scelte };
+    if (nuove[o.chiave] === valore) delete nuove[o.chiave]; else nuove[o.chiave] = valore;
+    try { if (!finti) await copia.scrivi('dati', 'scelte', nuove); } catch (e) { console.error(e); return avviso(t('sceltaPersa')); }
+    scelte = nuove;
+    for (const b of document.querySelectorAll('.interruttore button')) b.ariaPressed = String(b.value === scelte[o.chiave]);
+  };
+  return el('div', { className: 'scelta' }, el('div', { className: 'interruttore', role: 'group', ariaLabel: t('scelta') },
+    ['tenere', 'spazzatura'].map((v) => el('button', { value: v, className: v, ariaPressed: String(scelte[o.chiave] === v), onclick: () => scegli(v) }, t(v)))), el('small', {}, t('scelteSolo')));
 }
 
 function benvenuto() {
-  return [el('div', { className: 'vuoto' }, el('p', {}, 'Su questo dispositivo non c\'è ancora una copia dell\'inventario.'),
-    localStorage.getItem('clientId') ? el('button', { onclick: aggiorna }, 'Scarica da Drive') : el('a', { href: '#/impostazioni' }, 'Collega Google Drive'))];
+  return [el('div', { className: 'vuoto' }, el('p', {}, t('benvenuto')),
+    localStorage.getItem('clientId') ? el('button', { onclick: aggiorna }, t('scarica')) : el('a', { href: '#/impostazioni' }, t('collega')),
+    el('p', {}, el('button', { className: 'secondario', onclick: () => { finti = true; scelte = {}; dati = esempio(); mostra(); } }, t('prova'))))];
 }
 
 function impostazioni() {
@@ -186,23 +223,28 @@ function impostazioni() {
   const salva = (e) => {
     e.preventDefault();
     const v = campo.value.trim();
-    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return avviso('L\'ID client finisce con .apps.googleusercontent.com');
+    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return avviso(t('clientErrato'));
     localStorage.setItem('clientId', v);
     drive.preparaAccesso().catch(() => {});
-    avviso('Salvato. Ora tocca Aggiorna.');
+    avviso(t('salvato'));
     location.hash = '#/';
   };
   const cancella = async () => {
-    if (occupato) return avviso('Aspetta la fine dell\'aggiornamento.');
-    if (!confirm('Cancellare la copia da questo dispositivo? In Drive non cambia nulla.')) return;
+    if (occupato) return avviso(t('aspetta'));
+    if (!confirm(t('cancellaSicuro'))) return;
     await copia.svuota();
     dati = null;
-    avviso('Copia cancellata da questo dispositivo.');
+    scelte = {};
+    avviso(t('cancellata'));
     location.hash = '#/';
   };
-  return [el('form', { onsubmit: salva }, el('label', { htmlFor: 'client' }, 'ID client Google'), campo, el('button', {}, 'Salva')),
-    el('p', {}, 'L\'app legge soltanto: non modifica né elimina nulla in Drive.'),
-    dati && el('button', { className: 'secondario', onclick: cancella }, 'Cancella la copia da questo dispositivo')].filter(Boolean);
+  const attuale = localStorage.getItem('lingua') || '';
+  const lingue = el('select', { id: 'lingua', onchange: (e) => { localStorage.setItem('lingua', e.target.value); impostaLingua(); avviso(''); mostra(); $('lingua').focus(); } },
+    [['', t('automatica')], ...Object.entries(NOMI)].map(([v, n]) => el('option', { value: v, selected: v === attuale }, n)));
+  return [el('div', { className: 'campo' }, el('label', { htmlFor: 'lingua' }, t('lingua')), lingue),
+    el('form', { className: 'campo', onsubmit: salva }, el('label', { htmlFor: 'client' }, t('client')), campo, el('button', {}, t('salva'))),
+    el('p', {}, t('soloLettura')),
+    dati && !finti && el('button', { className: 'secondario', onclick: cancella }, t('cancella'))].filter(Boolean);
 }
 
 async function caricaImmagini(mio) {
@@ -225,7 +267,12 @@ addEventListener('hashchange', () => { mostra(); scrollTo(0, 0); });
 addEventListener('online', () => { mostra(); if (localStorage.getItem('clientId')) drive.preparaAccesso().catch(() => {}); });
 addEventListener('offline', mostra);
 
+function impostaLingua() { lingua = scegliLingua(localStorage.getItem('lingua'), navigator.languages); }
+
+impostaLingua();
 dati = (await copia.leggi('dati', 'tutto').catch(() => null)) || null;
+if (dati?.versione !== VERSIONE_DATI) dati = null;
+scelte = (await copia.leggi('dati', 'scelte').catch(() => null)) || {};
 mostra();
 navigator.serviceWorker?.register('./sw.js').catch(console.error);
 navigator.storage?.persist?.(); // chiede al browser di non buttare la copia quando manca spazio

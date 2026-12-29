@@ -20,6 +20,9 @@ Drive, anche senza internet. Qui c'è solo il programma: nessun dato e nessuna c
 
 ## Limiti
 
+- **Tenere / Spazzatura** si salva solo sul dispositivo, anche offline: non elimina nulla e non arriva in Drive.
+  Si perde cancellando la copia o i dati di Chrome.
+- Lingue: italiano, inglese, tedesco (Impostazioni). I testi degli oggetti restano nella lingua originale.
 - Il permesso richiesto vale in lettura per tutto il Drive e dura circa un'ora; la copia sul dispositivo resta.
 - La copia non è cifrata dall'app: la protegge il blocco del telefono.
 - Una versione nuova del programma si vede alla seconda apertura.

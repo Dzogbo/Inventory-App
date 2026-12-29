@@ -1,6 +1,6 @@
 // Tiene il programma sul dispositivo: si apre anche senza internet. I dati stanno in IndexedDB (copia.js).
-const CACHE = 'programma-3';
-const FILE = ['./', './index.html', './stile.css', './app.js', './dati.js', './drive.js', './copia.js', './manifest.webmanifest', './icona-192.png', './icona-512.png'];
+const CACHE = 'programma-4';
+const FILE = ['./', './index.html', './stile.css', './app.js', './dati.js', './drive.js', './copia.js', './testi.js', './esempio.js', './manifest.webmanifest', './icona-192.png', './icona-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILE.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

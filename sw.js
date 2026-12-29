@@ -1,5 +1,5 @@
 // Tiene il programma sul dispositivo: si apre anche senza internet. I dati stanno in IndexedDB (copia.js).
-const CACHE = 'programma-2';
+const CACHE = 'programma-3';
 const FILE = ['./', './index.html', './stile.css', './app.js', './dati.js', './drive.js', './copia.js', './manifest.webmanifest', './icona-192.png', './icona-512.png'];
 
 self.addEventListener('install', (e) => {

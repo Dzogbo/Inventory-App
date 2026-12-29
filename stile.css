@@ -1,13 +1,13 @@
-/* Aspetto notturno, sempre scuro. */
-:root { color-scheme: dark; --fondo: #0e1220; --carta: #181e30; --testo: #e9ecf5; --tenue: #a3acc4; --riga: #2b3450; --testata: #090c16; --azione: #2f62c9; --suazione: #fff; --link: #8fb4ff; --nota: #41371a; }
+:root { color-scheme: light dark; --fondo: #f4f5f2; --carta: #fff; --testo: #1c2421; --tenue: #5d6964; --riga: #dde1dc; --verde: #24483e; --suverde: #fff; --link: #1f6350; --nota: #fbeecb; }
+@media (prefers-color-scheme: dark) { :root { --fondo: #141917; --carta: #1e2522; --testo: #e8ece9; --tenue: #a0aca6; --riga: #323b37; --verde: #1f3d34; --link: #8fd0ba; --nota: #453a1b; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--fondo); color: var(--testo); font: 16px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
-header { border-bottom: 1px solid var(--riga); position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top)); background: var(--testata); color: var(--testo); }
+header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top)); background: var(--verde); color: var(--suverde); }
 h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.15rem; line-height: 1.25; }
 h2 { font-size: 1rem; margin: 24px 0 8px; }
 button, input { font: inherit; min-height: 44px; border-radius: 8px; }
-button { padding: 0 16px; border: 0; background: var(--azione); color: var(--suazione); cursor: pointer; }
+button { padding: 0 16px; border: 0; background: var(--verde); color: var(--suverde); cursor: pointer; }
 header button { background: transparent; border: 1px solid #ffffff66; }
 #indietro { border: 0; min-width: 44px; padding: 0; margin-left: -12px; font-size: 1.4rem; }
 button:disabled { opacity: .55; }

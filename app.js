@@ -1,6 +1,6 @@
 import { NOMI, ZONE, scegliLingua, traduci } from './testi.js';
 import { esempio } from './esempio.js';
-import { Errore, cerca, componi, conFoto, daBot, daHousebook, piano } from './dati.js';
+import { Errore, cerca, componi, conFoto, daBot, daHousebook, daLuoghi, piano } from './dati.js';
 import * as drive from './drive.js';
 import * as copia from './copia.js';
 
@@ -46,21 +46,15 @@ async function aggiorna() {
     const foglio = fogli.find((f) => f.name === 'Inventario Telegram') || fogli[0];
     if (!foglio) throw new Errore('e_foglio');
     const bot = daBot(await (await drive.foglioCsv(foglio.id)).text());
-    const esportato = await facoltativo(note, t('exportHb'), async () => {
-      const [file] = await drive.elenca("name contains 'HouseBook_My House' and mimeType = 'text/csv'");
-      return file && daHousebook(await (await drive.scarica(file.id)).text());
-    });
-    const illustrato = await facoltativo(note, t('fotoHb'), async () => {
-      const [file] = await drive.elenca("name contains 'Inventario HouseBook con foto' and mimeType = 'application/vnd.google-apps.spreadsheet'");
-      return file && daHousebook(await (await drive.foglioCsv(file.id)).text());
-    });
-    const housebook = conFoto(esportato, illustrato);
-    const stanze = await facoltativo(note, t('elencoLocali'), async () => {
-      for (const f of (await drive.elenca("name = 'data.json'")).slice(0, 10)) {
-        const j = await (await drive.scarica(f.id)).json().catch(() => null);
-        if (j?.houseName && Array.isArray(j.rooms)) return j.rooms.map((s) => String(s.name || ''));
-      }
-    });
+    // Dopo l'importazione nel foglio del bot (righe con autore HouseBook) le vecchie fonti darebbero doppioni.
+    const importato = bot.some((o) => o.fonte === 'HouseBook');
+    let luoghiFoglio;
+    try { luoghiFoglio = daLuoghi(await drive.scheda(foglio.id, 'Luoghi')); } catch (e) {
+      console.error(e); // prima dell'importazione la scheda non c'e': non e' un errore
+      if (importato) note.push(t('elencoLocali'));
+    }
+    let { housebook, stanze } = { housebook: luoghiFoglio };
+    if (!housebook && !importato) ({ housebook, stanze } = await daHouseBook(note));
     const tutto = componi({ bot, housebook, stanze });
     const nuovi = { ...tutto, foto: { ...await elencoFoto(bot), ...Object.fromEntries(tutto.oggetti.filter((o) => o.foto).map((o) => [o.chiave, [o.foto]])) }, aggiornato: Date.now(), versione: VERSIONE_DATI };
     await copia.scrivi('dati', 'tutto', nuovi); // fino a qui la copia precedente resta intatta
@@ -79,6 +73,26 @@ async function aggiorna() {
     occupato = false;
     $('aggiorna').disabled = false;
   }
+}
+
+/** Le fonti di HouseBook in Drive, per chi non le ha ancora importate nel foglio. */
+async function daHouseBook(note) {
+    const esportato = await facoltativo(note, t('exportHb'), async () => {
+      const [file] = await drive.elenca("name contains 'HouseBook_My House' and mimeType = 'text/csv'");
+      return file && daHousebook(await (await drive.scarica(file.id)).text());
+    });
+    const illustrato = await facoltativo(note, t('fotoHb'), async () => {
+      const [file] = await drive.elenca("name contains 'Inventario HouseBook con foto' and mimeType = 'application/vnd.google-apps.spreadsheet'");
+      return file && daHousebook(await (await drive.foglioCsv(file.id)).text());
+    });
+    const housebook = conFoto(esportato, illustrato);
+    const stanze = await facoltativo(note, t('elencoLocali'), async () => {
+      for (const f of (await drive.elenca("name = 'data.json'")).slice(0, 10)) {
+        const j = await (await drive.scarica(f.id)).json().catch(() => null);
+        if (j?.houseName && Array.isArray(j.rooms)) return j.rooms.map((s) => String(s.name || ''));
+      }
+    });
+    return { housebook, stanze };
 }
 
 async function facoltativo(note, nome, azione) {
@@ -202,7 +216,7 @@ function luogo(l) {
 function oggetto(o) {
   const foto = dati.foto[o.chiave] || [];
   const misure = o.misure && Object.entries(o.misure).filter(([, v]) => v).map(([k, v]) => t('m_' + k) + ' ' + v + ' cm').join(' × ');
-  const campi = [['locale', o.luogo.replaceAll(' > ', ' › ')], ['posizione', piano(o.posizione) !== piano(o.luogo) && o.fonte === 'Telegram' && o.posizione], ['quantita', o.quantita], ['marca', o.marca], ['modello', o.modello],
+  const campi = [['locale', o.luogo.replaceAll(' > ', ' › ')], ['posizione', piano(o.posizione) !== piano(o.luogo) && o.posizione], ['quantita', o.quantita], ['marca', o.marca], ['modello', o.modello],
     ['seriale', o.seriale], ['categoria', o.categoria], ['condizione', o.condizione], ['funziona', o.funziona && t('f_' + o.funziona)], ['misure', misure], ['peso', o.peso], ['prezzo', o.prezzo],
     ['acquistato', o.acquistato], ['garanzia', o.garanzia], ['stima', o.stima && t('daVerificare', o.stima)], ['fonte', !finti && o.fonte + (o.codice ? ' · ' + o.codice : '')]].filter(([, v]) => v);
   const esterno = (href, t) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t);

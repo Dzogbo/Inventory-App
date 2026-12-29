@@ -96,7 +96,7 @@ export function daBot(testo) {
     .filter((r) => r.id && r.stato !== 'eliminato' && r.nome)
     .map((r) => {
       const cartella = (/folders\/([\w-]+)/.exec(r.cartella) || [])[1] || '';
-      return { chiave: cartella || r.id, fonte: 'Telegram', codice: r.id, cartella, nome: r.nome.replace(/[\s?]+$/, ''), incompleto: /\?\s*$/.test(r.nome),
+      return { chiave: cartella || r.id, fonte: r.autore === 'HouseBook' ? 'HouseBook' : 'Telegram', codice: r.id, cartella, nome: r.nome.replace(/[\s?]+$/, ''), incompleto: /\?\s*$/.test(r.nome),
         posizione: r.posizione, quantita: r.quantita, marca: r.marca, modello: r.modello, seriale: r.seriale, categoria: r.categoria,
         condizione: r.condizione, funziona: ['si', 'no', 'parziale', 'non_testato'].includes(r.funziona) ? r.funziona : '',
         misure: { l: r.larghezza_cm || '', p: r.profondita_cm || '', a: r.altezza_cm || '' },
@@ -104,6 +104,15 @@ export function daBot(testo) {
         descrizione: r.scheda_housebook.split('\n').slice(1).filter((x) => !/^• Ricardo \(/.test(x)).map((x) => x.replace(/^• /, '')),
         chiarire: (r.da_chiarire || '').split('\n').map((x) => x.replace(/^- /, '')).filter(Boolean), link: /^https:\/\//.test(r.link_ricardo) ? r.link_ricardo : '' };
     });
+}
+
+/** Scheda "Luoghi" del foglio del bot (righe: luogo, foto, valore): sostituisce le fonti di HouseBook. */
+export function daLuoghi(righe) {
+  const [intestazione, ...resto] = righe || [];
+  if (intestazione?.[0] !== 'luogo') return undefined;
+  const [iFoto] = [intestazione.indexOf('foto')];
+  return { luoghi: resto.map((r) => r[0] || '').filter(Boolean), oggetti: [],
+    fotoLuoghi: resto.flatMap((r) => { const id = (/\/d\/([\w-]+)/.exec(r[iFoto] || '') || [])[1]; return r[0] && id ? [[percorso(r[0]), id]] : []; }) };
 }
 
 /** Mette insieme le fonti: ogni oggetto riceve il luogo e il segno di possibile doppione. */

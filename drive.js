@@ -47,5 +47,13 @@ export async function elenca(q) {
   return file;
 }
 
+/** Righe di una scheda del foglio. Serve la Google Sheets API, attiva nello stesso progetto del client. */
+export async function scheda(id, nome) {
+  const r = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(id) + '/values/' + encodeURIComponent(nome),
+    { headers: { Authorization: 'Bearer ' + permesso.token } });
+  if (!r.ok) throw new Errore('e_drive', r.status);
+  return (await r.json()).values || [];
+}
+
 export const scarica = (id) => chiama('/' + encodeURIComponent(id), { alt: 'media' });
 export const foglioCsv = (id) => chiama('/' + encodeURIComponent(id) + '/export', { mimeType: 'text/csv' });

@@ -49,7 +49,7 @@ your table, photos or exports in it**.
 ## 3. Let the app read your Drive
 
 1. In the [Google Cloud console](https://console.cloud.google.com) create a project and enable the
-   **Google Drive API**. You don't need to set up billing.
+   **Google Drive API** (and the **Google Sheets API**, if your sheet has a `Luoghi` tab). You don't need to set up billing.
 2. Under Google Auth Platform choose audience **External**, leave it in **Testing**, and add your own
    address as the only test user.
 3. Create an OAuth client of type **Web application**. Under "Authorized JavaScript origins" enter

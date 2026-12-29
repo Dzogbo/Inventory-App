@@ -92,7 +92,8 @@ export function daBot(testo) {
 
 /** Mette insieme le fonti: ogni oggetto riceve il luogo e il segno di possibile doppione. */
 export function componi({ bot, housebook = { luoghi: [], oggetti: [] }, stanze = [] }) {
-  const luoghi = unisciLuoghi(stanze, housebook.luoghi);
+  let luoghi = unisciLuoghi(stanze, housebook.luoghi);
+  if (!luoghi.length) luoghi = unisciLuoghi(bot.map((o) => o.posizione)); // senza HouseBook i locali sono quelli scritti nella tabella
   const oggetti = [...bot, ...housebook.oggetti].map((o) => ({ ...o, luogo: trovaLuogo(luoghi, o.posizione) }));
   const chiave = (o) => (piano(o.seriale) ? piano(o.marca) + '|' + piano(o.seriale) : '');
   for (const o of oggetti) o.doppione = !!chiave(o) && oggetti.some((x) => x !== o && chiave(x) === chiave(o));

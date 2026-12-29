@@ -42,7 +42,8 @@ async function aggiorna() {
     await drive.accedi(clientId);
     avviso(t('leggo'));
     const note = [];
-    const [foglio] = await drive.elenca("name = 'Inventario Telegram' and mimeType = 'application/vnd.google-apps.spreadsheet'");
+    const fogli = await drive.elenca("(name = 'Inventario Telegram' or name = 'Home Inventory') and mimeType = 'application/vnd.google-apps.spreadsheet'");
+    const foglio = fogli.find((f) => f.name === 'Inventario Telegram') || fogli[0];
     if (!foglio) throw new Errore('e_foglio');
     const bot = daBot(await (await drive.foglioCsv(foglio.id)).text());
     const housebook = await facoltativo(note, t('exportHb'), async () => {

@@ -231,7 +231,16 @@ function interruttore(o) {
 function benvenuto() {
   return [el('div', { className: 'vuoto' }, el('p', {}, t('benvenuto')),
     localStorage.getItem('clientId') ? el('button', { onclick: aggiorna }, t('scarica')) : el('a', { href: '#/impostazioni' }, t('collega')),
-    el('p', {}, el('button', { className: 'secondario', onclick: () => { finti = true; scelte = {}; dati = esempio(); mostra(); } }, t('prova'))))];
+    el('p', {}, el('button', { className: 'secondario', onclick: () => { finti = true; scelte = {}; dati = esempio(); mostra(); } }, t('prova')))), guida()];
+}
+
+/** Come si crea l'ID client Google. L'origine e' quella di chi ospita questa copia dell'app. */
+function guida() {
+  const link = (href, chiave) => el('p', { className: 'link' }, el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t(chiave)));
+  return el('details', { className: 'guida' }, el('summary', {}, t('guida')),
+    el('ol', {}, [1, 2, 3, 4, 5].map((n) => el('li', {}, t('guida' + n, location.origin)))),
+    link('https://console.cloud.google.com/', 'console'),
+    link('https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid', 'istruzioni'));
 }
 
 function impostazioni() {

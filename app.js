@@ -1,6 +1,6 @@
 import { NOMI, ZONE, scegliLingua, traduci } from './testi.js';
 import { esempio } from './esempio.js';
-import { Errore, cerca, componi, daBot, daHousebook, piano } from './dati.js';
+import { Errore, cerca, componi, conFoto, daBot, daHousebook, piano } from './dati.js';
 import * as drive from './drive.js';
 import * as copia from './copia.js';
 
@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const SENZA = '-'; // nell'indirizzo: oggetti senza locale
 const VERSIONE_DATI = 2; // da cambiare quando cambiano i campi salvati: una copia diversa va riscaricata
 const LATO_FOTO = 1280;
-let dati = null; // { luoghi, oggetti, foto: { cartella: [id] }, aggiornato }
+let dati = null; // { luoghi, oggetti, foto: { chiave dell'oggetto: [id] }, fotoLuoghi: { luogo: id }, aggiornato }
 let scelte = {}; // chiave dell'oggetto: 'tenere' o 'spazzatura'
 let finti = false; // dati di esempio: non si salva nulla
 let lingua = 'it';
@@ -46,23 +46,29 @@ async function aggiorna() {
     const foglio = fogli.find((f) => f.name === 'Inventario Telegram') || fogli[0];
     if (!foglio) throw new Errore('e_foglio');
     const bot = daBot(await (await drive.foglioCsv(foglio.id)).text());
-    const housebook = await facoltativo(note, t('exportHb'), async () => {
+    const esportato = await facoltativo(note, t('exportHb'), async () => {
       const [file] = await drive.elenca("name contains 'HouseBook_My House' and mimeType = 'text/csv'");
       return file && daHousebook(await (await drive.scarica(file.id)).text());
     });
+    const illustrato = await facoltativo(note, t('fotoHb'), async () => {
+      const [file] = await drive.elenca("name contains 'Inventario HouseBook con foto' and mimeType = 'application/vnd.google-apps.spreadsheet'");
+      return file && daHousebook(await (await drive.foglioCsv(file.id)).text());
+    });
+    const housebook = conFoto(esportato, illustrato);
     const stanze = await facoltativo(note, t('elencoLocali'), async () => {
       for (const f of (await drive.elenca("name = 'data.json'")).slice(0, 10)) {
         const j = await (await drive.scarica(f.id)).json().catch(() => null);
         if (j?.houseName && Array.isArray(j.rooms)) return j.rooms.map((s) => String(s.name || ''));
       }
     });
-    const nuovi = { ...componi({ bot, housebook, stanze }), foto: await elencoFoto(bot), aggiornato: Date.now(), versione: VERSIONE_DATI };
+    const tutto = componi({ bot, housebook, stanze });
+    const nuovi = { ...tutto, foto: { ...await elencoFoto(bot), ...Object.fromEntries(tutto.oggetti.filter((o) => o.foto).map((o) => [o.chiave, [o.foto]])) }, aggiornato: Date.now(), versione: VERSIONE_DATI };
     await copia.scrivi('dati', 'tutto', nuovi); // fino a qui la copia precedente resta intatta
     if (finti) scelte = (await copia.leggi('dati', 'scelte')) || {};
     finti = false;
     dati = nuovi;
     mostra();
-    const perse = await scaricaFoto(Object.values(nuovi.foto).flat());
+    const perse = await scaricaFoto([...new Set([...Object.values(nuovi.foto).flat(), ...Object.values(nuovi.fotoLuoghi)])]);
     if (perse) note.push(t('fotoPerse', perse));
     mostra();
     avviso(note.length ? t('aggiornatoSenza', note.join(', ')) : t('aggiornato'));
@@ -156,7 +162,7 @@ function rigaLuogo(l) {
 }
 
 function rigaOggetto(o, conLuogo) {
-  const foto = dati.foto[o.cartella]?.[0];
+  const foto = dati.foto[o.chiave]?.[0];
   return el('li', {}, el('a', { href: '#/oggetto/' + encodeURIComponent(o.chiave), className: 'oggetto' },
     foto ? el('img', { alt: '', 'data-foto': foto }) : el('span', { className: 'senzafoto', 'aria-hidden': 'true' }, o.nome.slice(0, 1).toUpperCase()),
     el('span', {}, el('b', {}, o.nome), el('small', {}, [[o.marca, o.modello].filter(Boolean).join(' '), Number(o.quantita) > 1 && '× ' + o.quantita, conLuogo && nomeLuogo(o.luogo)].filter(Boolean).join(' · '))),
@@ -178,14 +184,16 @@ function risultati(testo) {
 function luogo(l) {
   const contenitori = dati.luoghi.filter((x) => x.startsWith(l + ' > ') && !x.slice(l.length + 3).includes(' > '));
   const qui = dati.oggetti.filter((o) => (l === SENZA ? !o.luogo : o.luogo === l));
+  const foto = dati.fotoLuoghi?.[l];
   return [l.includes(' > ') && el('p', { className: 'conto' }, t('dentro', l.split(' > ').slice(0, -1).join(' › '))),
+    foto && el('div', { className: 'foto' }, el('img', { alt: t('fotoN', 1, 1), 'data-foto': foto })),
     contenitori.length > 0 && el('ul', {}, contenitori.map(rigaLuogo)),
     qui.length > 0 && el('ul', {}, qui.map((o) => rigaOggetto(o))),
     !contenitori.length && !qui.length && el('p', { className: 'vuoto' }, t('vuoto'))].filter(Boolean);
 }
 
 function oggetto(o) {
-  const foto = dati.foto[o.cartella] || [];
+  const foto = dati.foto[o.chiave] || [];
   const misure = o.misure && Object.entries(o.misure).filter(([, v]) => v).map(([k, v]) => t('m_' + k) + ' ' + v + ' cm').join(' × ');
   const campi = [['locale', o.luogo.replaceAll(' > ', ' › ')], ['posizione', piano(o.posizione) !== piano(o.luogo) && o.fonte === 'Telegram' && o.posizione], ['quantita', o.quantita], ['marca', o.marca], ['modello', o.modello],
     ['seriale', o.seriale], ['categoria', o.categoria], ['condizione', o.condizione], ['funziona', o.funziona && t('f_' + o.funziona)], ['misure', misure], ['peso', o.peso], ['prezzo', o.prezzo],

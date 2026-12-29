@@ -52,23 +52,39 @@ export function trovaLuogo(luoghi, testo) {
   return citati.length === 1 ? citati[0] : '';
 }
 
-/** Export CSV dell'app HouseBook: oggetti e luoghi, compresi i contenitori vuoti. */
+/** Export CSV dell'app HouseBook: oggetti e luoghi, compresi i contenitori vuoti. Legge anche il foglio
+    "Inventario HouseBook con foto": stesse colonne piu' Foto, con il link a un'immagine in Drive. */
 export function daHousebook(testo) {
   const [intestazione, ...righe] = leggiCsv(testo);
   if (!intestazione || intestazione[0].trim() !== 'Location' || intestazione[1].trim() !== 'Name') throw new Errore('e_csv');
-  const luoghi = [], oggetti = [], visti = {};
+  const luoghi = [], oggetti = [], visti = {}, fotoLuoghi = [];
+  const [iFoto, iQuantita] = ['Foto', 'Quantity'].map((n) => intestazione.findIndex((c) => c.trim() === n));
   righe.forEach((riga) => {
     if (!riga[0].trim() || riga[0] === 'Total Price') return;
-    if (riga.length < intestazione.length) { luoghi.push(riga[0] + ' > ' + riga[1]); return; } // contenitore, con il suo totale
+    const foto = (/\/d\/([\w-]+)/.exec(riga[iFoto]) || [])[1] || '';
+    if (riga.length < intestazione.length || (iFoto >= 0 && !riga[iQuantita].trim())) { // contenitore, con il suo totale, o foto della stanza
+      const nome = riga[1].trim() === '(foto della stanza)' ? riga[0] : riga[0] + ' > ' + riga[1];
+      luoghi.push(nome);
+      if (foto) fotoLuoghi.push([percorso(nome), foto]);
+      return;
+    }
     const r = Object.fromEntries(intestazione.map((c, i) => [c.trim(), riga[i].trim()]));
     luoghi.push(r.Location);
     // La chiave non dipende dalla riga: le scelte devono restare sull'oggetto giusto dopo un nuovo export.
     const base = 'hb-' + [r.Name, r.Brand, r.Model, r['Serial Number']].map(piano).join('|');
     visti[base] = (visti[base] || 0) + 1;
     oggetti.push({ chiave: base + (visti[base] > 1 ? '|' + visti[base] : ''), fonte: 'HouseBook', nome: r.Name, posizione: r.Location, quantita: r.Quantity, descrizione: [r.Description].filter(Boolean),
-      marca: r.Brand, modello: r.Model, seriale: r['Serial Number'], prezzo: r.Price, acquistato: r['Purchase Date'], garanzia: r['Warranty Information'] });
+      marca: r.Brand, modello: r.Model, seriale: r['Serial Number'], prezzo: r.Price, acquistato: r['Purchase Date'], garanzia: r['Warranty Information'], ...(foto && { foto }) });
   });
-  return { luoghi, oggetti };
+  return { luoghi, oggetti, fotoLuoghi };
+}
+
+/** Aggiunge all'export le foto del foglio, per luogo e nome. Senza export bastano i dati del foglio. */
+export function conFoto(housebook, foglio) {
+  if (!housebook || !foglio) return housebook || foglio;
+  const chiave = (o) => piano(percorso(o.posizione)) + '|' + piano(o.nome);
+  const foto = new Map(foglio.oggetti.filter((o) => o.foto).map((o) => [chiave(o), o.foto]));
+  return { ...housebook, fotoLuoghi: foglio.fotoLuoghi, oggetti: housebook.oggetti.map((o) => (foto.has(chiave(o)) ? { ...o, foto: foto.get(chiave(o)) } : o)) };
 }
 
 /** Prima scheda del foglio "Inventario Telegram", esportata in CSV. */
@@ -98,7 +114,9 @@ export function componi({ bot, housebook = { luoghi: [], oggetti: [] }, stanze =
   const chiave = (o) => (piano(o.seriale) ? piano(o.marca) + '|' + piano(o.seriale) : '');
   for (const o of oggetti) o.doppione = !!chiave(o) && oggetti.some((x) => x !== o && chiave(x) === chiave(o));
   oggetti.sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
-  return { luoghi, oggetti };
+  const fotoLuoghi = {};
+  for (const [nome, id] of housebook.fotoLuoghi || []) { const l = luoghi.find((x) => piano(x) === piano(nome)); if (l) fotoLuoghi[l] = id; }
+  return { luoghi, oggetti, fotoLuoghi };
 }
 
 /** Tutte le parole cercate devono comparire, in qualunque campo. */

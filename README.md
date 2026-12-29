@@ -124,3 +124,7 @@ show private things.
 Plain HTML, CSS and JavaScript modules, with no build step. `dati.js` reads the data, `drive.js` talks to
 Drive, `copia.js` keeps the offline copy, `testi.js` holds the translations and `sw.js` makes the app open
 offline. When you change a file, raise the version number in `sw.js`.
+
+## License
+
+[MIT](LICENSE): use, change and share it freely, keeping the copyright notice.

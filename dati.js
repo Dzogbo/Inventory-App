@@ -42,14 +42,24 @@ export function unisciLuoghi(...elenchi) {
   return [...visti.values()].sort((a, b) => a.localeCompare(b, 'it'));
 }
 
-/** Luogo noto indicato da un testo libero; vuoto se non c'e' o se e' ambiguo. */
+/** Luogo noto indicato da un testo libero; vuoto se non c'e' o se e' ambiguo. Come locale_() in telegram/Codice.gs. */
 export function trovaLuogo(luoghi, testo) {
   const detto = piano(percorso(testo || ''));
   if (!detto) return '';
   const esatto = luoghi.find((l) => piano(l) === detto);
   if (esatto) return esatto;
-  const citati = luoghi.filter((l) => !l.includes(' > ') && (' ' + detto.replace(/[^\p{L}\d]+/gu, ' ') + ' ').includes(' ' + piano(l) + ' '));
-  return citati.length === 1 ? citati[0] : '';
+  const foglia = (l) => l.split(' > ').pop();
+  const omonimi = luoghi.filter((l) => piano(foglia(l)) === detto);
+  if (omonimi.length) return omonimi.length === 1 ? omonimi[0] : '';
+  const parole = (t) => ' ' + piano(t).replace(/[^\p{L}\d]+/gu, ' ').trim() + ' ';
+  const citati = (elenco) => {
+    const si = elenco.filter((l) => parole(detto).includes(parole(foglia(l))));
+    return si.filter((l) => !si.some((x) => parole(foglia(x)) !== parole(foglia(l)) && parole(foglia(x)).includes(parole(foglia(l))))); // "Magazzino" dentro "Magazzino piccolo"
+  };
+  const stanze = citati(luoghi.filter((l) => !l.includes(' > ')));
+  if (stanze.length !== 1) return '';
+  const contenitori = citati(luoghi.filter((l) => l.startsWith(stanze[0] + ' > ')));
+  return contenitori.length === 1 ? contenitori[0] : stanze[0];
 }
 
 /** Export CSV dell'app HouseBook: oggetti e luoghi, compresi i contenitori vuoti. Legge anche il foglio
@@ -97,7 +107,7 @@ export function daBot(testo) {
     .map((r) => {
       const cartella = (/folders\/([\w-]+)/.exec(r.cartella) || [])[1] || '';
       return { chiave: cartella || r.id, fonte: 'Telegram', codice: r.id, cartella, nome: r.nome.replace(/[\s?]+$/, ''), incompleto: /\?\s*$/.test(r.nome),
-        posizione: r.posizione, quantita: r.quantita, marca: r.marca, modello: r.modello, seriale: r.seriale, categoria: r.categoria,
+        posizione: r.posizione, scelto: r.luogo || '', quantita: r.quantita, marca: r.marca, modello: r.modello, seriale: r.seriale, categoria: r.categoria,
         condizione: r.condizione, funziona: ['si', 'no', 'parziale', 'non_testato'].includes(r.funziona) ? r.funziona : '',
         misure: { l: r.larghezza_cm || '', p: r.profondita_cm || '', a: r.altezza_cm || '' },
         peso: r.peso_kg ? r.peso_kg + ' kg' : '', stima: r.stima_max_chf ? 'CHF ' + r.stima_min_chf + '–' + r.stima_max_chf : '',
@@ -109,8 +119,8 @@ export function daBot(testo) {
 /** Mette insieme le fonti: ogni oggetto riceve il luogo e il segno di possibile doppione. */
 export function componi({ bot, housebook = { luoghi: [], oggetti: [] }, stanze = [] }) {
   let luoghi = unisciLuoghi(stanze, housebook.luoghi);
-  if (!luoghi.length) luoghi = unisciLuoghi(bot.map((o) => o.posizione)); // senza HouseBook i locali sono quelli scritti nella tabella
-  const oggetti = [...bot, ...housebook.oggetti].map((o) => ({ ...o, luogo: trovaLuogo(luoghi, o.posizione) }));
+  if (!luoghi.length) luoghi = unisciLuoghi(bot.map((o) => o.scelto || o.posizione)); // senza HouseBook i locali sono quelli scritti nella tabella
+  const oggetti = [...bot, ...housebook.oggetti].map((o) => ({ ...o, luogo: trovaLuogo(luoghi, o.scelto) || trovaLuogo(luoghi, o.posizione) }));
   const chiave = (o) => (piano(o.seriale) ? piano(o.marca) + '|' + piano(o.seriale) : '');
   for (const o of oggetti) o.doppione = !!chiave(o) && oggetti.some((x) => x !== o && chiave(x) === chiave(o));
   oggetti.sort((a, b) => a.nome.localeCompare(b.nome, 'it'));

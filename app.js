@@ -208,6 +208,7 @@ function oggetto(o) {
   const esterno = (href, t) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t);
   return [foto.length > 0 && el('div', { className: 'foto', tabIndex: 0, role: 'group', ariaLabel: t('fotoPerse', foto.length) }, foto.map((id, i) => el('img', { alt: t('fotoN', i + 1, foto.length), 'data-foto': id }))),
     interruttore(o),
+    !o.luogo && /^TG_/.test(o.codice || '') && el('p', { className: 'nota' }, t('mancaLocale', o.codice)),
     o.doppione && el('p', { className: 'nota' }, t('doppione')),
     o.descrizione.length > 0 && el('ul', { className: 'punti' }, o.descrizione.map((x) => el('li', {}, x))),
     el('dl', {}, campi.flatMap(([k, v]) => [el('dt', {}, t(k)), el('dd', {}, v)])),

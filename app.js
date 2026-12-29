@@ -71,7 +71,7 @@ async function aggiorna() {
     const perse = await scaricaFoto([...new Set([...Object.values(nuovi.foto).flat(), ...Object.values(nuovi.fotoLuoghi)])]);
     if (perse) note.push(t('fotoPerse', perse));
     mostra();
-    avviso(note.length ? t('aggiornatoSenza', note.join(', ')) : t('aggiornato'));
+    avviso(note.length ? t('aggiornatoSenza', note.join(', ')) : '');
   } catch (e) {
     console.error(e);
     avviso(t('nonAggiornato', spiega(e)) + (dati && !finti ? ' ' + t('copiaPrecedente') : ''));
@@ -157,8 +157,15 @@ const conta = (n) => (n === 1 ? t('unOggetto') : t('nOggetti', n));
 const GRUPPI = { tenere: (o) => scelte[o.chiave] === 'tenere', spazzatura: (o) => scelte[o.chiave] === 'spazzatura', daDecidere: (o) => !scelte[o.chiave] };
 const dentro = (l) => dati.oggetti.filter((o) => (l === SENZA ? !o.luogo : o.luogo === l || o.luogo.startsWith(l + ' > ')));
 
+/** Un luogo senza oggetti ne' foto, nemmeno nei contenitori, non si elenca. */
+const daMostrare = (l) => dentro(l).length > 0 || Object.keys(dati.fotoLuoghi || {}).some((x) => x === l || x.startsWith(l + ' > '));
+
 function rigaLuogo(l) {
-  return el('li', {}, el('a', { href: '#/luogo/' + encodeURIComponent(l), className: 'luogo' }, el('span', {}, nomeLuogo(l).split(' > ').pop()), el('small', {}, conta(dentro(l).length))));
+  const foto = dati.fotoLuoghi?.[l];
+  const n = dentro(l).length;
+  return el('li', {}, el('a', { href: '#/luogo/' + encodeURIComponent(l), className: 'luogo' },
+    foto && el('img', { alt: '', 'data-foto': foto }),
+    el('span', {}, nomeLuogo(l).split(' > ').pop()), n > 0 && el('small', {}, conta(n))));
 }
 
 function rigaOggetto(o, conLuogo) {
@@ -170,9 +177,9 @@ function rigaOggetto(o, conLuogo) {
 }
 
 function locali() {
-  const stanze = dati.luoghi.filter((l) => !l.includes(' > '));
+  const stanze = dati.luoghi.filter((l) => !l.includes(' > ') && daMostrare(l));
   if (dentro(SENZA).length) stanze.push(SENZA);
-  return [el('p', { className: 'conto' }, conta(dati.oggetti.length)), el('ul', {}, stanze.map(rigaLuogo)), el('h2', {}, t('scelta')),
+  return [el('ul', {}, stanze.map(rigaLuogo)), el('h2', {}, t('scelta')),
     el('ul', {}, Object.keys(GRUPPI).map((g) => el('li', {}, el('a', { href: '#/scelta/' + g, className: 'luogo' }, el('span', {}, t(g)), el('small', {}, conta(dati.oggetti.filter(GRUPPI[g]).length))))))];
 }
 
@@ -182,7 +189,7 @@ function risultati(testo) {
 }
 
 function luogo(l) {
-  const contenitori = dati.luoghi.filter((x) => x.startsWith(l + ' > ') && !x.slice(l.length + 3).includes(' > '));
+  const contenitori = dati.luoghi.filter((x) => x.startsWith(l + ' > ') && !x.slice(l.length + 3).includes(' > ') && daMostrare(x));
   const qui = dati.oggetti.filter((o) => (l === SENZA ? !o.luogo : o.luogo === l));
   const foto = dati.fotoLuoghi?.[l];
   return [l.includes(' > ') && el('p', { className: 'conto' }, t('dentro', l.split(' > ').slice(0, -1).join(' › '))),

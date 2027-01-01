@@ -146,3 +146,43 @@ export function cerca(oggetti, testo) {
     return parole.every((p) => tutto.includes(p));
   });
 }
+
+/** Indirizzo del bot nella scheda "App" del foglio. Riceve il permesso di lettura: si accetta solo un'app web di Apps Script. */
+export function daApp(righe) {
+  const url = ((righe || []).find((r) => r[0] === 'bot') || [])[1] || '';
+  return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url) ? url : '';
+}
+
+const riga = (t) => t.replace(/\s+/g, ' ').trim();
+const righe = (t) => t.split('\n').map((x) => riga(x.replace(/^\s*[•-]\s+/, ''))).filter(Boolean);
+
+/** I campi di un oggetto come si scrivono nel modulo; senza oggetto, quelli di uno nuovo. */
+export function aCampi(o) {
+  if (!o) return { nome: '', luogo: '', posizione: '', quantita: '1', marca: '', modello: '', seriale: '', categoria: '', condizione: '', funziona: 'non_testato',
+    larghezza_cm: '', profondita_cm: '', altezza_cm: '', peso_kg: '', descrizione: '', da_chiarire: '' };
+  return { nome: o.nome, luogo: o.luogo, posizione: o.posizione, quantita: o.quantita || '', marca: o.marca || '', modello: o.modello || '', seriale: o.seriale || '', categoria: o.categoria || '',
+    condizione: o.condizione || '', funziona: o.funziona || 'non_testato', larghezza_cm: o.misure?.l || '', profondita_cm: o.misure?.p || '', altezza_cm: o.misure?.a || '',
+    peso_kg: (o.peso || '').replace(/ kg$/, ''), descrizione: o.descrizione.join('\n'), da_chiarire: (o.chiarire || []).join('\n') };
+}
+
+/** Solo i campi cambiati, puliti come fa campiApp_() in telegram/Codice.gs. */
+export function cambiati(prima, dopo) {
+  const diversi = {};
+  for (const [k, v] of Object.entries(dopo)) {
+    let pulito = ['descrizione', 'da_chiarire'].includes(k) ? righe(v).join('\n') : riga(v);
+    if (/_(cm|kg)$/.test(k)) pulito = pulito.replace(',', '.');
+    if (k === 'nome') pulito = pulito.replace(/[\s?]+$/, '');
+    if (pulito !== prima[k]) diversi[k] = pulito;
+  }
+  return diversi;
+}
+
+/** L'oggetto con i campi nuovi, per mostrarli subito: il foglio si rilegge con Aggiorna. */
+export function conCampi(o, campi) {
+  const tutti = { ...aCampi(o), ...campi };
+  const spostato = campi.luogo && campi.luogo !== o.luogo;
+  return { ...o, nome: tutti.nome, luogo: tutti.luogo, scelto: tutti.luogo, posizione: spostato && !campi.posizione ? tutti.luogo : tutti.posizione, quantita: tutti.quantita,
+    marca: tutti.marca, modello: tutti.modello, seriale: tutti.seriale, categoria: tutti.categoria, condizione: tutti.condizione, funziona: tutti.funziona,
+    misure: { l: tutti.larghezza_cm, p: tutti.profondita_cm, a: tutti.altezza_cm }, peso: tutti.peso_kg && tutti.peso_kg + ' kg',
+    descrizione: righe(tutti.descrizione), chiarire: righe(tutti.da_chiarire) };
+}

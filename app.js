@@ -1,6 +1,6 @@
 import { NOMI, ZONE, scegliLingua, traduci } from './testi.js';
 import { esempio } from './esempio.js';
-import { Errore, cerca, componi, conFoto, daBot, daHousebook, daLuoghi, piano } from './dati.js';
+import { Errore, aCampi, cambiati, cerca, componi, conCampi, conFoto, daApp, daBot, daHousebook, daLuoghi, piano } from './dati.js';
 import * as drive from './drive.js';
 import * as copia from './copia.js';
 
@@ -15,6 +15,7 @@ let lingua = 'it';
 let occupato = false;
 let indirizzi = []; // URL delle foto mostrate, da liberare al cambio di pagina
 let giro = 0;
+let modulo = null; // { pagina, corpo }: il modulo aperto, da non ricreare mentre si scrive
 
 const t = (chiave, ...valori) => traduci(lingua, chiave, ...valori);
 const spiega = (e) => (e instanceof Errore ? t(e.chiave, ...e.valori) : e.message);
@@ -55,8 +56,10 @@ async function aggiorna() {
     }
     let { housebook, stanze } = { housebook: luoghiFoglio };
     if (!housebook && !importato) ({ housebook, stanze } = await daHouseBook(note));
+    let indirizzoBot = '';
+    try { indirizzoBot = daApp(await drive.scheda(foglio.id, 'App')); } catch (e) { console.error(e); } // senza la scheda "App" resta la sola lettura
     const tutto = componi({ bot, housebook, stanze });
-    const nuovi = { ...tutto, foto: { ...await elencoFoto(bot), ...Object.fromEntries(tutto.oggetti.filter((o) => o.foto).map((o) => [o.chiave, [o.foto]])) }, aggiornato: Date.now(), versione: VERSIONE_DATI };
+    const nuovi = { ...tutto, foto: { ...await elencoFoto(bot), ...Object.fromEntries(tutto.oggetti.filter((o) => o.foto).map((o) => [o.chiave, [o.foto]])) }, aggiornato: Date.now(), versione: VERSIONE_DATI, bot: indirizzoBot };
     await copia.scrivi('dati', 'tutto', nuovi); // fino a qui la copia precedente resta intatta
     if (finti) scelte = (await copia.leggi('dati', 'scelte')) || {};
     finti = false;
@@ -152,8 +155,14 @@ function mostra() {
   $('indietro').hidden = casa;
   $('barra').hidden = !casa || !dati;
   let titolo = t('inventario'), corpo;
+  if (modulo && modulo.pagina !== location.hash) {
+    modulo = null;
+    if (!occupato) avviso(''); // un errore del modulo non riguarda la pagina nuova
+  }
   if (tipo === 'impostazioni') [titolo, corpo] = [t('impostazioni'), impostazioni()];
   else if (!dati) corpo = benvenuto();
+  else if (tipo === 'nuovo' && siModifica()) [titolo, corpo] = [t('aggiungi'), apriModulo(null, arg)];
+  else if (tipo === 'modifica' && modificabile(dati.oggetti.find((x) => x.chiave === arg))) [titolo, corpo] = [t('modifica'), apriModulo(dati.oggetti.find((x) => x.chiave === arg))];
   else if (tipo === 'luogo') [titolo, corpo] = [nomeLuogo(arg).split(' > ').pop(), luogo(arg)];
   else if (tipo === 'scelta') [titolo, corpo] = [t(arg in GRUPPI ? arg : 'daDecidere'), [el('ul', {}, dati.oggetti.filter(GRUPPI[arg] || GRUPPI.daDecidere).map((o) => rigaOggetto(o, true)))]];
   else if (tipo === 'oggetto') {
@@ -193,7 +202,7 @@ function rigaOggetto(o, conLuogo) {
 function locali() {
   const stanze = dati.luoghi.filter((l) => !l.includes(' > ') && daMostrare(l));
   if (dentro(SENZA).length) stanze.push(SENZA);
-  return [el('ul', {}, stanze.map(rigaLuogo)), el('h2', {}, t('scelta')),
+  return [aggiungiQui('') || '', el('ul', {}, stanze.map(rigaLuogo)), el('h2', {}, t('scelta')),
     el('ul', {}, Object.keys(GRUPPI).map((g) => el('li', {}, el('a', { href: '#/scelta/' + g, className: 'luogo' }, el('span', {}, t(g)), el('small', {}, conta(dati.oggetti.filter(GRUPPI[g]).length))))))];
 }
 
@@ -210,7 +219,7 @@ function luogo(l) {
     foto && el('div', { className: 'foto' }, el('img', { alt: t('fotoN', 1, 1), 'data-foto': foto })),
     contenitori.length > 0 && el('ul', {}, contenitori.map(rigaLuogo)),
     qui.length > 0 && el('ul', {}, qui.map((o) => rigaOggetto(o))),
-    !contenitori.length && !qui.length && el('p', { className: 'vuoto' }, t('vuoto'))].filter(Boolean);
+    !contenitori.length && !qui.length && el('p', { className: 'vuoto' }, t('vuoto')), aggiungiQui(l === SENZA ? '' : l)].filter(Boolean);
 }
 
 function oggetto(o) {
@@ -222,12 +231,112 @@ function oggetto(o) {
   const esterno = (href, t) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t);
   return [foto.length > 0 && el('div', { className: 'foto', tabIndex: 0, role: 'group', ariaLabel: t('fotoPerse', foto.length) }, foto.map((id, i) => el('img', { alt: t('fotoN', i + 1, foto.length), 'data-foto': id }))),
     interruttore(o),
-    !o.luogo && /^TG_/.test(o.codice || '') && el('p', { className: 'nota' }, t('mancaLocale', o.codice)),
+    !o.luogo && /^TG_/.test(o.codice || '') && el('p', { className: 'nota' }, modificabile(o) ? t('mancaLocaleApp') : t('mancaLocale', o.codice)),
     o.doppione && el('p', { className: 'nota' }, t('doppione')),
     o.descrizione.length > 0 && el('ul', { className: 'punti' }, o.descrizione.map((x) => el('li', {}, x))),
     el('dl', {}, campi.flatMap(([k, v]) => [el('dt', {}, t(k)), el('dd', {}, v)])),
     o.chiarire?.length > 0 && el('section', {}, el('h2', {}, t('chiarire')), el('ul', { className: 'punti' }, o.chiarire.map((x) => el('li', {}, x)))),
-    el('p', { className: 'link' }, o.cartella && esterno('https://drive.google.com/drive/folders/' + o.cartella, t('cartella')), o.link && esterno(o.link, t('ricardo')))].filter(Boolean);
+    el('p', { className: 'link' }, o.cartella && esterno('https://drive.google.com/drive/folders/' + o.cartella, t('cartella')), o.link && esterno(o.link, t('ricardo'))),
+    modificabile(o) && el('div', { className: 'azioni' }, el('a', { className: 'bottone', href: '#/modifica/' + encodeURIComponent(o.chiave) }, t('modifica')),
+      el('button', { className: 'secondario pericolo', onclick: (e) => confermaElimina(o, e.target.parentElement) }, t('elimina')))].filter(Boolean);
+}
+
+// ---- Modifiche: l'app le chiede, il bot le scrive ----
+
+/** Serve l'indirizzo del bot. Gli oggetti fuori dal suo foglio restano in sola lettura. */
+const siModifica = () => !finti && !!dati?.bot;
+const modificabile = (o) => siModifica() && !!o?.codice;
+const aggiungiQui = (l) => siModifica() && el('p', {}, el('a', { className: 'bottone', href: '#/nuovo' + (l && '/' + encodeURIComponent(l)) }, '+ ' + t('aggiungi')));
+
+let esitoIncerto = false; // la rete e' caduta: il bot potrebbe averla ricevuta
+
+/** Manda la richiesta e poi applica il cambiamento alla copia. Restituisce l'esito del bot, o undefined se non e' riuscita. */
+async function manda(richiesta, applica) {
+  esitoIncerto = false;
+  if (occupato) return avviso(t('aspetta'));
+  if (!navigator.onLine) return avviso(t('serveInternet'));
+  occupato = true;
+  $('aggiorna').disabled = true;
+  try {
+    avviso(t('accesso'));
+    await drive.accedi(localStorage.getItem('clientId'));
+    avviso(t('mando'));
+    const esito = await drive.chiediBot(dati.bot, richiesta);
+    const nuovi = { ...dati, oggetti: applica(esito).sort((a, b) => a.nome.localeCompare(b.nome, 'it')) };
+    await copia.scrivi('dati', 'tutto', nuovi).catch(console.error); // nel foglio c'e' gia': si rilegge con Aggiorna
+    dati = nuovi;
+    avviso(t(esito.inCoda ? 'inCoda' : 'fatto'));
+    return esito;
+  } catch (e) {
+    console.error(e);
+    esitoIncerto = e.chiave === 'b_rete';
+    avviso(t('nonFatto', spiega(e)));
+  } finally {
+    occupato = false;
+    $('aggiorna').disabled = false;
+  }
+}
+
+/** Conferma nella pagina: dopo una finestra confirm() il browser puo' bloccare quella di Google. */
+function confermaElimina(o, azioni) {
+  const si = el('button', { className: 'pericoloso', onclick: async () => {
+    si.disabled = true;
+    const pagina = location.hash;
+    if (await manda({ id: crypto.randomUUID(), azione: 'elimina', chiave: o.chiave }, () => dati.oggetti.filter((x) => x.chiave !== o.chiave))) location.hash === pagina ? indietro() : mostra();
+    else si.disabled = false;
+  } }, t('siElimina'));
+  const no = el('button', { className: 'secondario', onclick: mostra }, t('annulla'));
+  azioni.replaceWith(el('div', { className: 'conferma' }, el('p', { className: 'nota', role: 'alert' }, t('eliminaSicuro', o.nome)), el('div', { className: 'azioni' }, no, si)));
+  no.focus();
+  no.scrollIntoView({ block: 'nearest' });
+}
+
+function apriModulo(o, luogo) {
+  if (modulo) return modulo.corpo;
+  const prima = { ...aCampi(o), ...(!o && dati.luoghi.includes(luogo) && { luogo }) };
+  let inviata = null; // stessa richiesta, stesso id: dopo un errore di rete il bot non la applica due volte
+  const campo = (k, altro = {}, tag = 'input') => el('div', { className: 'campo' }, el('label', { htmlFor: 'c_' + k }, t(altro.testo || k) + (altro.required ? ' *' : '')),
+    el(tag, { id: 'c_' + k, name: k, value: prima[k], autocomplete: 'off', ...altro, testo: undefined }));
+  const scelta = (k, voci) => el('div', { className: 'campo' }, el('label', { htmlFor: 'c_' + k }, t(k === 'luogo' ? 'locale' : k)),
+    el('select', { id: 'c_' + k, name: k }, voci.map(([v, n]) => el('option', { value: v, selected: v === prima[k] }, n))));
+  const numero = (k, testo) => campo(k, { testo, inputMode: 'decimal', pattern: '\\d{1,5}([.,]\\d+)?' });
+  const errore = el('p', { className: 'errore', role: 'alert' });
+  const salva = el('button', {}, t('salva'));
+  const invia = async (e) => {
+    e.preventDefault();
+    const scritti = Object.fromEntries(new FormData(e.target));
+    const campi = cambiati(o ? prima : aCampi(), scritti);
+    if (!Object.keys(campi).length) return indietro();
+    if (!o && !campi.nome) return;
+    const contenuto = JSON.stringify(campi);
+    if (inviata?.contenuto !== contenuto) inviata = { contenuto, id: crypto.randomUUID() };
+    errore.textContent = '';
+    salva.disabled = true;
+    const pagina = location.hash;
+    const base = { chiave: '', fonte: 'Telegram', codice: '', cartella: '', ...conCampi({ nome: '', luogo: '', posizione: '', descrizione: [] }, { ...aCampi(), ...campi }) };
+    const esito = await manda({ id: inviata.id, azione: o ? 'modifica' : 'aggiungi', campi, ...(o && { chiave: o.chiave }) }, (x) => (o
+      ? dati.oggetti.map((y) => (y.chiave === o.chiave ? conCampi(y, campi) : y))
+      : x.chiave ? [...dati.oggetti.filter((y) => y.chiave !== x.chiave), { ...base, chiave: x.chiave, cartella: x.chiave, codice: x.codice }] : [...dati.oggetti]));
+    salva.disabled = false;
+    if (!esito) { errore.textContent = $('avviso').textContent; if (!esitoIncerto) inviata = null; return; }
+    if (location.hash !== pagina) return mostra();
+    modulo = null;
+    if (o) indietro();
+    else location.replace('#/' + (esito.chiave ? 'oggetto/' + encodeURIComponent(esito.chiave) : ''));
+  };
+  const corpo = [el('form', { className: 'modulo', onsubmit: invia },
+    campo('nome', { required: true, maxLength: 120 }),
+    scelta('luogo', [...(prima.luogo && o ? [] : [['', t('senzaLocale')]]), ...dati.luoghi.map((l) => [l, l.replaceAll(' > ', ' › ')])]),
+    campo('posizione', { maxLength: 300 }),
+    campo('quantita', { inputMode: 'numeric', pattern: '[1-9]\\d{0,3}', required: true }),
+    campo('marca', { maxLength: 200 }), campo('modello', { maxLength: 200 }), campo('seriale', { maxLength: 200 }), campo('categoria', { maxLength: 200 }),
+    campo('condizione', { maxLength: 1000 }), scelta('funziona', ['non_testato', 'si', 'parziale', 'no'].map((v) => [v, t('f_' + v)])),
+    el('div', { className: 'tre' }, numero('larghezza_cm', 'larghezza'), numero('profondita_cm', 'profondita'), numero('altezza_cm', 'altezza')), numero('peso_kg', 'pesoKg'),
+    campo('descrizione', { rows: 5, maxLength: 3000 }, 'textarea'), campo('da_chiarire', { testo: 'chiarire', rows: 3, maxLength: 1500 }, 'textarea'),
+    !o && el('p', { className: 'conto' }, t('fotoDopo')),
+    salva, errore)];
+  modulo = { pagina: location.hash, corpo };
+  return corpo;
 }
 
 /** Due pulsanti; toccare quello attivo toglie la scelta. */
@@ -286,7 +395,7 @@ function impostazioni() {
     [['', t('automatica')], ...Object.entries(NOMI)].map(([v, n]) => el('option', { value: v, selected: v === attuale }, n)));
   return [el('div', { className: 'campo' }, el('label', { htmlFor: 'lingua' }, t('lingua')), lingue),
     el('form', { className: 'campo', onsubmit: salva }, el('label', { htmlFor: 'client' }, t('client')), campo, el('button', {}, t('salva')), errore),
-    el('p', {}, t('soloLettura')),
+    el('p', {}, t(dati?.bot ? 'scriveBot' : 'soloLettura')),
     dati && !finti && el('button', { className: 'secondario', onclick: cancella }, t('cancella'))].filter(Boolean);
 }
 
@@ -304,7 +413,8 @@ async function caricaImmagini(mio) {
 function avviso(testo) { $('avviso').textContent = testo; }
 
 $('aggiorna').onclick = aggiorna;
-$('indietro').onclick = () => (history.length > 1 ? history.back() : (location.hash = '#/'));
+const indietro = () => (history.length > 1 ? history.back() : (location.hash = '#/'));
+$('indietro').onclick = indietro;
 $('cerca').oninput = mostra;
 addEventListener('hashchange', () => { mostra(); scrollTo(0, 0); });
 addEventListener('online', () => { mostra(); if (localStorage.getItem('clientId')) drive.preparaAccesso().catch(() => {}); });

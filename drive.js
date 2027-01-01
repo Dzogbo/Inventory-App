@@ -1,4 +1,4 @@
-// Accesso a Google Drive in sola lettura. Il permesso resta in memoria e dura circa un'ora.
+// Accesso a Google Drive in sola lettura: le modifiche si chiedono al bot, che le scrive nel foglio. Il permesso resta in memoria e dura circa un'ora.
 import { Errore } from './dati.js';
 
 const API = 'https://www.googleapis.com/drive/v3/files';
@@ -57,3 +57,15 @@ export async function scheda(id, nome) {
 
 export const scarica = (id) => chiama('/' + encodeURIComponent(id), { alt: 'media' });
 export const foglioCsv = (id) => chiama('/' + encodeURIComponent(id) + '/export', { mimeType: 'text/csv' });
+
+/** Manda una modifica al bot (doPost in telegram/Codice.gs). Testo semplice: Apps Script non risponde alle richieste CORS preliminari. */
+export async function chiediBot(url, richiesta) {
+  let esito;
+  try {
+    const r = await fetch(url, { method: 'POST', credentials: 'omit', body: JSON.stringify({ ...richiesta, token: permesso.token }), signal: AbortSignal.timeout(60000) });
+    esito = await r.json();
+  } catch (e) { console.error(e); throw new Errore('b_rete'); }
+  if (esito.errore === 'token') permesso = null;
+  if (esito.errore) throw new Errore(['token', 'accesso', 'pubblico', 'dati', 'sparito', 'luogo', 'lungo'].includes(esito.errore) ? 'b_' + esito.errore : 'b_guasto');
+  return esito;
+}

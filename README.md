@@ -110,6 +110,8 @@ show private things.
 
 ## Good to know
 
+- With only a sheet, the app is read-only: edit the items in Google Sheets. Add, edit and delete buttons appear only when a
+  companion bot, not included here, is connected to the sheet.
 - Read-only access covers your whole Drive, not just the sheet. Google sign-in lasts about an hour. The
   copy on your phone stays.
 - The app doesn't encrypt that copy: your phone's screen lock protects it.
